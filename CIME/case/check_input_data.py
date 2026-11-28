@@ -904,7 +904,8 @@ def _link_with_cache_impl(case,
                                     for f in cache_path.iterdir():
                                         if f.is_file():
                                             link_path = line_path / f.name
-                                            link_path.symlink_to(f)
+                                            if not (link_path.is_file() or (link_path.is_symlink() and link_path.exists())):
+                                                link_path.symlink_to(f)
                                             i=i+1
                                     if i == 0:
                                         refdir=rel_path
