@@ -382,6 +382,7 @@ def stage_refcase(self, input_data_root=None, data_list_dir=None):
     run_type = self.get_value("RUN_TYPE")
     continue_run = self.get_value("CONTINUE_RUN")
     drv_restart_pointer = self.get_value("DRV_RESTART_POINTER")
+    input_cache_root=self.get_value("DIN_CACHE_ROOT")
     # We do not fully populate the inputdata directory on every
     # machine and do not expect every user to download the 3TB+ of
     # data in our inputdata repository. This code checks for the
@@ -420,9 +421,18 @@ def stage_refcase(self, input_data_root=None, data_list_dir=None):
                     input_data_root = din_loc_root
                 if data_list_dir is None:
                     data_list_dir = "Buildconf"
-                success = _downloadfromserver(
-                    self, input_data_root=input_data_root, data_list_dir=data_list_dir
-                )
+                cached=False
+                if not input_cache_root in ("UNSET",None):
+                    cached=_link_with_cache_impl(self,
+                    input_data_root=input_data_root,
+                    cache_root=input_cache_root,
+                    data_list_dir="Buildconf",
+                    no_cache=False)
+                    success=True
+                if not cached:
+                    success = _downloadfromserver(
+                        self, input_data_root=input_data_root, data_list_dir=data_list_dir
+                    )
                 expect(success, "Could not download refcase from any server")
 
         logger.info(" - Prestaging REFCASE ({}) to {}".format(refdir, rundir))
@@ -843,7 +853,7 @@ def _link_with_cache_impl(case,
 
     missing_in_cache=[]
     missing_links=[]
-    missing_dirs=[]
+    refdir=None
     for data_list_file in data_list_files:
         logger.info("Loading input file list: '{}'".format(data_list_file))
         with open(data_list_file, "r") as fd:
@@ -885,37 +895,70 @@ def _link_with_cache_impl(case,
                         rel_path=line_path.relative_to(input_data_root)
                         cache_path = cache_root / rel_path
                         if not cache_path.is_file():
-                            missing_in_cache.append(rel_path)
-                            missing_links.append(line_path)
+                            if (description.endswith("refdir")):
+                                rel_path=line_path.relative_to(input_data_root)
+                                cache_path = cache_root / rel_path
+                                if cache_path.is_dir():
+                                    line_path.mkdir(parents=True, exist_ok=True)
+                                    i = 0
+                                    for f in cache_path.iterdir():
+                                        if f.is_file():
+                                            link_path = line_path / f.name
+                                            link_path.symlink_to(f)
+                                            i=i+1
+                                    if i == 0:
+                                        refdir=rel_path
+                                else:
+                                    refdir=rel_path
+                            else:
+                                missing_in_cache.append(rel_path)
+                                missing_links.append(line_path)
                         else:
                             line_path.parent.mkdir(parents=True, exist_ok=True)
                             line_path.symlink_to(cache_path)
+                    # refdir has to be treated differently
 
-    if missing_in_cache == []:
+    if missing_in_cache == [] and ( not refdir):
         all_files_cached = True
     else:
 
         # get .conf template
         timeout=300
-        cache_conf_template = Path(case.get_value("MACHDIR")) / Path(case.get_value("MACH")) / Path("inputdata_cache.conf")
-        cache_conf_template = cache_conf_template.resolve()
-        if not cache_conf_template.is_file():
-            logger.error( f"""Config file for caching inputdata: {cache_conf_template} not found.
-                          Though caching of inputdata is required on {case.get_value("MACH")}""")
-        manifest_path = Path(case.get_value("CASEROOT")) / Path("inputdata_cache") / Path(f"cache-{time.strftime('%Y%m%d-%H%M%S')}.filelist")
-        manifest_path.parent.mkdir(parents=True,exist_ok=True)
-        with open(manifest_path,"w") as manifest:
-            for f in missing_in_cache:
-                manifest.write(f"{f}\n")
-                logger.info(f"Will try to get {f} through cache job")
-        conf_name = f"noresm-{os.environ.get('USER')}-{case.get_value('CASE')}-{time.strftime('%Y%m%d-%H%M%S')}"
-        run_conf = manifest_path.parent / Path(f"{conf_name}.conf")
-        conf_path = cache_root.parent / Path("conf") / Path(f"{conf_name}.conf")
-        shutil.copy(cache_conf_template,run_conf)
-        with open(run_conf,'a') as conf_file:
-            conf_file.write(f"\n")
-            conf_file.write(f"manifest = {manifest_path.absolute()}")
-            conf_file.write("")
+        if refdir:
+            cache_conf_template = Path(case.get_value("MACHDIR")) / Path(case.get_value("MACH")) / Path("inputdata_cache_dir.conf")
+            cache_conf_template = cache_conf_template.resolve()
+            if not cache_conf_template.is_file():
+                logger.error( f"""Config file for caching inputdata: {cache_conf_template} not found.
+                              Though caching of inputdata is required on {case.get_value("MACH")}""")
+
+            conf_name = f"noresm-{os.environ.get('USER')}-{case.get_value('CASE')}-{time.strftime('%Y%m%d-%H%M%S')}"
+            run_conf = Path(case.get_value("CASEROOT")) / Path("refcase_cache") / Path(f"{conf_name}.conf")
+            run_conf.parent.mkdir(parents=True,exist_ok=True)
+            conf_path = cache_root.parent / Path("conf") / Path(f"{conf_name}.conf")
+            shutil.copy(cache_conf_template,run_conf)
+            with open(run_conf,'a') as conf_file:
+                            conf_file.write(f"\n")
+                            conf_file.write(f"target_path = {refdir}/*")
+        else:
+            cache_conf_template = Path(case.get_value("MACHDIR")) / Path(case.get_value("MACH")) / Path("inputdata_cache.conf")
+            cache_conf_template = cache_conf_template.resolve()
+            if not cache_conf_template.is_file():
+                logger.error( f"""Config file for caching inputdata: {cache_conf_template} not found.
+                              Though caching of inputdata is required on {case.get_value("MACH")}""")
+            manifest_path = Path(case.get_value("CASEROOT")) / Path("inputdata_cache") / Path(f"cache-{time.strftime('%Y%m%d-%H%M%S')}.filelist")
+            manifest_path.parent.mkdir(parents=True,exist_ok=True)
+            with open(manifest_path,"w") as manifest:
+                for f in missing_in_cache:
+                    manifest.write(f"{f}\n")
+                    logger.info(f"Will try to get {f} through cache job")
+            conf_name = f"noresm-{os.environ.get('USER')}-{case.get_value('CASE')}-{time.strftime('%Y%m%d-%H%M%S')}"
+            run_conf = manifest_path.parent / Path(f"{conf_name}.conf")
+            conf_path = cache_root.parent / Path("conf") / Path(f"{conf_name}.conf")
+            shutil.copy(cache_conf_template,run_conf)
+            with open(run_conf,'a') as conf_file:
+                conf_file.write(f"\n")
+                conf_file.write(f"manifest = {manifest_path.absolute()}")
+                conf_file.write("")
         if not no_cache:
             if not conf_path.is_file():
                 shutil.copy(run_conf,conf_path)
@@ -990,17 +1033,25 @@ def _link_with_cache_impl(case,
                         logger.info(f"Missing files succesfully cached.")
                         cache_out = True
                         all_files_cached = True
-                    for i,f in enumerate(missing_in_cache):
-                        if (cache_root / f).resolve().is_file():
-                            missing_links[i].parent.mkdir(parents=True, exist_ok=True)
-                            if not missing_links[i].is_symlink():
-                                missing_links[i].symlink_to((cache_root / f).resolve())
+                    if refdir:
+                        if (cache_root / refdir).resolve().is_dir():
+                            (input_data_root / refdir).mkdir(parents=True, exist_ok=True)
+                            for f in cache_path.iterdir():
+                                if f.is_file():
+                                    link_path = input_data_root / refdir / f.name
+                                    link_path.symlink_to(f)
+                    else:
+                        for i,f in enumerate(missing_in_cache):
+                            if (cache_root / f).resolve().is_file():
+                                missing_links[i].parent.mkdir(parents=True, exist_ok=True)
+                                if not missing_links[i].is_symlink():
+                                    missing_links[i].symlink_to((cache_root / f).resolve())
+                                else:
+                                  logger.info(f"File {(cache_root / f).resolve()} have been cached but symlink to it alredy exists")
+                                  continue
                             else:
-                              logger.info(f"File {(cache_root / f).resolve()} have been cached but symlink to it alredy exists")
-                              continue
-                        else:
-                            logger.info(f"Did not find {str(f)} in cache {str(cache_root)}")
-                            all_files_cached = False
+                                logger.info(f"Did not find {str(f)} in cache {str(cache_root)}")
+                                all_files_cached = False
                     break
         else:
             logger.info("Not caching missing files:")
