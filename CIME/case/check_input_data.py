@@ -925,39 +925,31 @@ def _link_with_cache_impl(case,
 
         # get .conf template
         timeout=300
-        if refdir:
-            cache_conf_template = Path(case.get_value("MACHDIR")) / Path(case.get_value("MACH")) / Path("inputdata_cache_dir.conf")
-            cache_conf_template = cache_conf_template.resolve()
-            if not cache_conf_template.is_file():
-                logger.error( f"""Config file for caching inputdata: {cache_conf_template} not found.
-                              Though caching of inputdata is required on {case.get_value("MACH")}""")
+        cache_conf_template = Path(case.get_value("MACHDIR")) / Path(case.get_value("MACH")) / Path("inputdata_cache.conf")
+        cache_conf_template = cache_conf_template.resolve()
+        if not cache_conf_template.is_file():
+            logger.error( f"""Config file for caching inputdata: {cache_conf_template} not found.
+                          Though caching of inputdata is required on {case.get_value("MACH")}""")
 
-            conf_name = f"noresm-{os.environ.get('USER')}-{case.get_value('CASE')}-{time.strftime('%Y%m%d-%H%M%S')}"
-            run_conf = Path(case.get_value("CASEROOT")) / Path("refcase_cache") / Path(f"{conf_name}.conf")
-            run_conf.parent.mkdir(parents=True,exist_ok=True)
-            conf_path = cache_root.parent / Path("conf") / Path(f"{conf_name}.conf")
-            shutil.copy(cache_conf_template,run_conf)
+        conf_name = f"noresm-{os.environ.get('USER')}-{case.get_value('CASE')}-{time.strftime('%Y%m%d-%H%M%S')}"
+        run_conf = Path(case.get_value("CASEROOT")) / Path("input_cache") / Path(f"{conf_name}.conf")
+        run_conf.parent.mkdir(parents=True,exist_ok=True)
+        conf_path = cache_root.parent / Path("conf") / Path(f"{conf_name}.conf")
+        shutil.copy(cache_conf_template,run_conf)
+        if refdir:
             with open(run_conf,'a') as conf_file:
                             conf_file.write(f"\n")
                             conf_file.write(f"target_path = {refdir}/*")
         else:
-            cache_conf_template = Path(case.get_value("MACHDIR")) / Path(case.get_value("MACH")) / Path("inputdata_cache.conf")
-            cache_conf_template = cache_conf_template.resolve()
-            if not cache_conf_template.is_file():
-                logger.error( f"""Config file for caching inputdata: {cache_conf_template} not found.
-                              Though caching of inputdata is required on {case.get_value("MACH")}""")
             manifest_path = Path(case.get_value("CASEROOT")) / Path("inputdata_cache") / Path(f"cache-{time.strftime('%Y%m%d-%H%M%S')}.filelist")
             manifest_path.parent.mkdir(parents=True,exist_ok=True)
             with open(manifest_path,"w") as manifest:
                 for f in missing_in_cache:
                     manifest.write(f"{f}\n")
                     logger.info(f"Will try to get {f} through cache job")
-            conf_name = f"noresm-{os.environ.get('USER')}-{case.get_value('CASE')}-{time.strftime('%Y%m%d-%H%M%S')}"
-            run_conf = manifest_path.parent / Path(f"{conf_name}.conf")
-            conf_path = cache_root.parent / Path("conf") / Path(f"{conf_name}.conf")
-            shutil.copy(cache_conf_template,run_conf)
             with open(run_conf,'a') as conf_file:
                 conf_file.write(f"\n")
+                conf_file.write(f"[FILES]\n")
                 conf_file.write(f"manifest = {manifest_path.absolute()}")
                 conf_file.write("")
         if not no_cache:
