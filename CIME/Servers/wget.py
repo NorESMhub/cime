@@ -89,6 +89,10 @@ class WGET(GenericServer):
         # the whole inputdata tree. -nH and --cut-dirs discard the server's
         # own path components so the directory's contents land at the top of
         # full_path, with any subdirectories below it preserved.
+        # This is here right now only due to https://ns16001b.web.sigma2.no/datalake/inputdata/
+        # not working as expected. 
+        # full_path, with any subdirectories below it preserved.
+        # We add *.nc and rpoint* restriction since we only getdirectory for case.stage_refcase.
         cut_dirs = len([p for p in urlparse(full_url).path.split("/") if p])
         stat, output, errput = run_cmd(
             "wget {} -r -N -l inf --no-parent -nH --cut-dirs={} "
