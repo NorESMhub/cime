@@ -1,9 +1,11 @@
 """
 WGET Server class.  Interact with a server using WGET protocol
 """
+
 # pylint: disable=super-init-not-called
 from CIME.XML.standard_module_setup import *
 from CIME.Servers.generic_server import GenericServer
+from urllib.parse import urlparse
 
 logger = logging.getLogger(__name__)
 
@@ -82,9 +84,21 @@ class WGET(GenericServer):
 
     def getdirectory(self, rel_path, full_path):
         full_url = os.path.join(self._server_loc, rel_path)
+        # --no-parent confines the recursion to the requested directory;
+        # without it wget follows the autoindex link to the parent and walks
+        # the whole inputdata tree. -nH and --cut-dirs discard the server's
+        # own path components so the directory's contents land at the top of
+        # full_path, with any subdirectories below it preserved.
+        # This is here right now only due to https://ns16001b.web.sigma2.no/datalake/inputdata/
+        # not working as expected. 
+        # full_path, with any subdirectories below it preserved.
+        # We add *.nc and rpoint* restriction since we only getdirectory for case.stage_refcase.
+        cut_dirs = len([p for p in urlparse(full_url).path.split("/") if p])
         stat, output, errput = run_cmd(
-            "wget  {} {} -r -N --no-directories ".format(self._args, full_url + os.sep),
-            from_dir=full_path,
+            "wget {} -r -N -l inf --no-parent -nH --cut-dirs={} "
+            "-A '*.nc,rpointer*' -P {} {}".format(
+                self._args, cut_dirs, full_path, full_url + os.sep
+            )
         )
         logger.debug(output)
         logger.debug(errput)
