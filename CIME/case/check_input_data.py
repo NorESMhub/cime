@@ -925,13 +925,15 @@ def _link_with_cache_impl(case,
 
         # get .conf template
         timeout=300
-        cache_conf_template = Path(case.get_value("MACHDIR")) / Path(case.get_value("MACH")) / Path("inputdata_cache.conf")
+        cache_conf_template = Path(case.get_value("MACHDIR")) / Path(case.get_value("MACH")) / Path("input_cache.conf")
         cache_conf_template = cache_conf_template.resolve()
         if not cache_conf_template.is_file():
             logger.error( f"""Config file for caching inputdata: {cache_conf_template} not found.
                           Though caching of inputdata is required on {case.get_value("MACH")}""")
-
-        conf_name = f"noresm-{os.environ.get('USER')}-{case.get_value('CASE')}-{time.strftime('%Y%m%d-%H%M%S')}"
+        if refdir:
+            conf_name = f"noresm-{os.environ.get('USER')}-{case.get_value('RUN_REFCASE')}-{time.strftime('%Y%m%d-%H%M%S')}"
+        else:
+            conf_name = f"noresm-{os.environ.get('USER')}-{case.get_value('CASE')}-{time.strftime('%Y%m%d-%H%M%S')}"
         run_conf = Path(case.get_value("CASEROOT")) / Path("input_cache") / Path(f"{conf_name}.conf")
         run_conf.parent.mkdir(parents=True,exist_ok=True)
         conf_path = cache_root.parent / Path("conf") / Path(f"{conf_name}.conf")
@@ -1029,7 +1031,7 @@ def _link_with_cache_impl(case,
                     if refdir:
                         if (cache_root / refdir).resolve().is_dir():
                             (input_data_root / refdir).mkdir(parents=True, exist_ok=True)
-                            for f in cache_path.iterdir():
+                            for f in (cache_root / refdir).iterdir():
                                 if f.is_file():
                                     link_path = input_data_root / refdir / f.name
                                     link_path.symlink_to(f)
